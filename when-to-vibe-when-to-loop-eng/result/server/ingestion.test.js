@@ -59,6 +59,47 @@ test("paces combined historical requests at the compliant two-second default", a
   }
 });
 
+test("rejects invalid backfill delay and timeout options by name", () => {
+  const database = openDatabase(":memory:");
+  try {
+    for (const backfillDelayMs of [NaN, Infinity, -1, "2000", null]) {
+      assert.throws(() => createIngestionService({ database, backfillDelayMs }), { name: "RangeError", message: /backfillDelayMs/ });
+    }
+    for (const timeoutMs of [NaN, Infinity, -1, 0, "10000", null]) {
+      assert.throws(() => createIngestionService({ database, timeoutMs }), { name: "RangeError", message: /timeoutMs/ });
+    }
+    assert.doesNotThrow(() => createIngestionService({ database, backfillDelayMs: 0, timeoutMs: 1 }));
+  } finally {
+    database.close();
+  }
+});
+
+test("rejects invalid backfill delay and timeout environment variables by name", () => {
+  const names = ["AQI_BACKFILL_DELAY_MS", "AQI_REQUEST_TIMEOUT_MS"];
+  const original = names.map(name => process.env[name]);
+  const database = openDatabase(":memory:");
+  try {
+    for (const name of names) {
+      for (const other of names) delete process.env[other];
+      for (const value of ["abc", "2s", "-1", "", " "]) {
+        process.env[name] = value;
+        assert.throws(() => createIngestionService({ database }), { name: "RangeError", message: new RegExp(name) }, `${name}="${value}"`);
+      }
+    }
+    process.env.AQI_BACKFILL_DELAY_MS = "0";
+    process.env.AQI_REQUEST_TIMEOUT_MS = "0";
+    assert.throws(() => createIngestionService({ database }), /AQI_REQUEST_TIMEOUT_MS/);
+    process.env.AQI_REQUEST_TIMEOUT_MS = "1";
+    assert.doesNotThrow(() => createIngestionService({ database }));
+  } finally {
+    names.forEach((name, index) => {
+      if (original[index] === undefined) delete process.env[name];
+      else process.env[name] = original[index];
+    });
+    database.close();
+  }
+});
+
 test("startup polling and immediate backfill share the six-per-ten-second provider limit", async () => {
   const database = openDatabase(":memory:");
   let clock = 0;
