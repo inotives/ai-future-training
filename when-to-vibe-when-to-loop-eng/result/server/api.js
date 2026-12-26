@@ -1,6 +1,12 @@
 import { getDashboardSnapshot } from "./dashboard.js";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
+// Keep in step with the routes in createApiHandler; used to answer 405 instead of 404.
+const ROUTE_METHODS = new Map([
+  ["/api/poll-current", "POST"],
+  ["/api/dashboard", "GET"],
+  ["/api/health", "GET"],
+]);
 
 function allowedPollOrigin(request) {
   const originHeader = request.headers?.origin;
@@ -72,6 +78,12 @@ export function createApiHandler(database, { now = () => new Date(), ingestion }
     if (path === "/api/health" && request.method === "GET") {
       response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
       response.end(JSON.stringify({ status: "ok", database: "ready" }));
+      return;
+    }
+    const allowedMethod = ROUTE_METHODS.get(path);
+    if (allowedMethod) {
+      response.writeHead(405, { "content-type": "application/json; charset=utf-8", allow: allowedMethod });
+      response.end(JSON.stringify({ error: "Method not allowed" }));
       return;
     }
     response.writeHead(404, { "content-type": "application/json; charset=utf-8" });
