@@ -358,6 +358,25 @@ test("dashboard API rejects unknown regions with an actionable response", async 
   });
 });
 
+test("dashboard API answers a database failure with a plain 500 and serves the next request", async t => {
+  await withFreshDatabase(async ({ database, service, handler }) => {
+    await service.pollCurrent();
+    const failure = new Error("database or disk is full");
+    const consoleError = t.mock.method(console, "error", () => {});
+    t.mock.method(database, "prepare").mock.mockImplementationOnce(() => { throw failure; });
+
+    const failed = callApi(handler, "/api/dashboard?region=central");
+    assert.equal(failed.status, 500);
+    assert.deepEqual(failed.body, { error: "Dashboard data is unavailable" });
+    assert.equal(consoleError.mock.callCount(), 1);
+    assert.ok(consoleError.mock.calls[0].arguments.includes(failure), "the details go to the console");
+
+    const next = callApi(handler, "/api/dashboard?region=central");
+    assert.equal(next.status, 200);
+    assert.equal(next.body.metrics.psi.latestByRegion.central.value, 35);
+  });
+});
+
 test("API routes ignore the query string when matching the path", async () => {
   await withFreshDatabase(async ({ handler }) => {
     const health = callApi(handler, "/api/health?x=1");
