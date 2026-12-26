@@ -38,6 +38,7 @@ The snapshot top level includes `generatedAt`, `timezone: "Asia/Singapore"`, reg
 
 - If the dashboard shows a provider error, check the API is reachable at <http://127.0.0.1:3556/api/health> and restart `npm run dev` if it is not. Existing readings remain available while a feed is failing.
 - If the API reports a database or migration error, stop the app and confirm the `.data` directory is writable and the disk has space. Restarting retries unapplied migrations and incomplete backfill dates.
+- If `GET /api/dashboard` returns HTTP 500, the API could not read the database; it keeps running and answers the next request normally once the cause is fixed, and the details are in the API's console output.
 - To start over with an empty local database, stop the app and remove `.data/air-quality.sqlite` plus its `-shm` and `-wal` companions if present. The next start creates a fresh database and repeats the initial poll and 30-day backfill. This permanently removes local history.
 - Use `npm test` and `npm run build` after a recovery to check the local installation.
 
