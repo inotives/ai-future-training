@@ -180,13 +180,19 @@ function finishRun(database, id, status, recordsWritten, error, completedAt) {
   `).run(completedAt, status, recordsWritten, error, id);
 }
 
+function environmentNumber(name, fallback) {
+  const value = process.env[name] ?? fallback;
+  // Number("") is 0, which would silently turn the backfill delay off.
+  return String(value).trim() === "" ? NaN : Number(value);
+}
+
 export function createIngestionService({
   database,
   fetchImpl = fetch,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   now = () => new Date(),
-  backfillDelayMs = Number(process.env.AQI_BACKFILL_DELAY_MS ?? 2_000),
-  timeoutMs = Number(process.env.AQI_REQUEST_TIMEOUT_MS ?? 10_000),
+  backfillDelayMs = environmentNumber("AQI_BACKFILL_DELAY_MS", 2_000),
+  timeoutMs = environmentNumber("AQI_REQUEST_TIMEOUT_MS", 10_000),
   attempts = MAX_ATTEMPTS,
   providerRequestLimit = PROVIDER_REQUEST_LIMIT,
   providerWindowMs = PROVIDER_WINDOW_MS,
@@ -195,6 +201,8 @@ export function createIngestionService({
   if (!database) throw new TypeError("database is required");
   if (!Number.isInteger(providerRequestLimit) || providerRequestLimit < 1) throw new RangeError("providerRequestLimit must be a positive integer");
   if (!Number.isFinite(providerWindowMs) || providerWindowMs <= 0) throw new RangeError("providerWindowMs must be positive");
+  if (!Number.isFinite(backfillDelayMs) || backfillDelayMs < 0) throw new RangeError("backfillDelayMs (AQI_BACKFILL_DELAY_MS) must be zero or a positive number");
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError("timeoutMs (AQI_REQUEST_TIMEOUT_MS) must be a positive number");
   const requestLimiter = createSlidingWindowLimiter({ limit: providerRequestLimit, windowMs: providerWindowMs, now: requestNow, sleep });
   let stopped = false;
   let active;
