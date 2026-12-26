@@ -22,12 +22,13 @@ const payload = metric => ({
 
 function callApi(handler, url, method = "GET") {
   let status;
+  let headers;
   let body;
   handler({ url, method }, {
-    writeHead(value) { status = value; },
+    writeHead(value, responseHeaders) { status = value; headers = responseHeaders; },
     end(value) { body = value; },
   });
-  return { status, body: JSON.parse(body) };
+  return { status, headers, body: JSON.parse(body) };
 }
 
 async function callApiAsync(handler, url, method = "GET", headers = {}) {
@@ -354,5 +355,77 @@ test("dashboard API rejects unknown regions with an actionable response", async 
     assert.equal(result.status, 400);
     assert.equal(result.body.error, "Unknown region");
     assert.ok(result.body.availableRegions.includes("central"));
+  });
+});
+
+test("API routes ignore the query string when matching the path", async () => {
+  await withFreshDatabase(async ({ handler }) => {
+    const health = callApi(handler, "/api/health?x=1");
+    assert.equal(health.status, 200);
+    assert.deepEqual(health.body, { status: "ok", database: "ready" });
+
+    const dashboard = callApi(handler, "/api/dashboard?region=north");
+    assert.equal(dashboard.status, 200);
+    assert.equal(dashboard.body.selectedRegion, "north", "the dashboard route still reads its query");
+
+    const poll = await callApiAsync(handler, "/api/poll-current?x=1", "POST");
+    assert.equal(poll.status, 200);
+    assert.equal(poll.body.error, null);
+  });
+});
+
+test("API returns 404 for paths that are not exactly a route", async () => {
+  await withFreshDatabase(async ({ handler }) => {
+    for (const [url, method] of [
+      ["/api/dashboardxyz", "GET"],
+      ["/api/dashboardxyz?region=central", "GET"],
+      ["/api/dashboard/extra", "GET"],
+      ["/api/healthxyz", "GET"],
+      ["/api/poll-currentxyz", "POST"],
+      ["/api/unknown?next=/api/health", "GET"],
+      ["//", "GET"],
+    ]) {
+      const result = callApi(handler, url, method);
+      assert.equal(result.status, 404, `${method} ${url}`);
+      assert.deepEqual(result.body, { error: "Not found" });
+    }
+  });
+});
+
+test("API returns 405 with the allowed method when only the method is wrong", async () => {
+  await withFreshDatabase(async ({ database }) => {
+    let pollCount = 0;
+    const handler = createApiHandler(database, {
+      ingestion: { pollCurrent: async () => { pollCount += 1; return { changed: false, recordsWritten: 0, errors: [] }; } },
+    });
+    for (const [url, method, allowed] of [
+      ["/api/dashboard", "POST", "GET"],
+      ["/api/dashboard?region=north", "DELETE", "GET"],
+      ["/api/health", "POST", "GET"],
+      ["/api/poll-current", "GET", "POST"],
+      ["/api/poll-current?x=1", "PUT", "POST"],
+    ]) {
+      const result = callApi(handler, url, method);
+      assert.equal(result.status, 405, `${method} ${url}`);
+      assert.equal(result.headers.allow, allowed, `${method} ${url}`);
+      assert.equal(result.headers["content-type"], "application/json; charset=utf-8");
+      assert.deepEqual(result.body, { error: "Method not allowed" });
+    }
+    assert.equal(pollCount, 0, "a wrong method never invokes ingestion");
+  });
+});
+
+test("API keeps 404 for unknown paths whatever the method", async () => {
+  await withFreshDatabase(async ({ handler }) => {
+    for (const [url, method] of [
+      ["/api/unknown", "POST"],
+      ["/api/dashboardxyz", "POST"],
+      ["/api/poll-current/extra", "GET"],
+    ]) {
+      const result = callApi(handler, url, method);
+      assert.equal(result.status, 404, `${method} ${url}`);
+      assert.equal(result.headers.allow, undefined);
+      assert.deepEqual(result.body, { error: "Not found" });
+    }
   });
 });
